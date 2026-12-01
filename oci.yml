@@ -2,11 +2,11 @@ name: Build and push to OCIR
 
 on:
   push:
-    branches: [ main ]
+    branches: [ master ]
   workflow_dispatch:
 
 env:
-  IMAGE_TAG: v1          # для оновлення змініть на v2
+  IMAGE_TAG: v2        # для оновлення змініть на v2
 
 jobs:
   build:
