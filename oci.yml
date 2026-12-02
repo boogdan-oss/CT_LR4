@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 env:
-  IMAGE_TAG: v2        # для оновлення змініть на v2
+  IMAGE_TAG: v3        
 
 jobs:
   build:
@@ -31,4 +31,4 @@ jobs:
           push: true
           tags: |
             ${{ secrets.OCIR_REGISTRY }}/${{ secrets.OCIR_NAMESPACE }}/fastapi-lab:${{ env.IMAGE_TAG }}
-            ${{ secrets.OCIR_REGISTRY }}/${{ secrets.OCIR_NAMESPACE }}/fastapi-lab:latest
+          

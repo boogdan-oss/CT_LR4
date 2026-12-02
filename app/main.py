@@ -5,7 +5,7 @@ app = FastAPI(title="Cloud Containers Lab", version="1.0")
 
 @app.get("/")
 def index():
-    return {"message": "FastAPI in Docker", "version": "v1"}
+    return {"message": "FastAPI in Docker", "version": "v3"}
 
 @app.get("/health")
 def health():
