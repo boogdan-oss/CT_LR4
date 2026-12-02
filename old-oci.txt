@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 env:
-  IMAGE_TAG: v1
+  IMAGE_TAG: v3          # для оновлення змініть на v2
 
 jobs:
   build:
