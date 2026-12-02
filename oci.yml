@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 env:
-  IMAGE_TAG: v3        
+  IMAGE_TAG: v2        
 
 jobs:
   build:
