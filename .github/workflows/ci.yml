@@ -14,6 +14,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
+      - uses: docker/setup-qemu-action@v3
       - name: Checkout repository
         uses: actions/checkout@v4
       - name: Set up Python
@@ -71,6 +72,7 @@ jobs:
     needs: [test, security]          # тільки після успіху обох
     runs-on: ubuntu-latest
     steps:
+      - uses: docker/setup-qemu-action@v3
       - name: Checkout repository
         uses: actions/checkout@v4    # отримати код і Dockerfile
 
@@ -80,6 +82,7 @@ jobs:
       - name: Build Docker image
         uses: docker/build-push-action@v6
         with:
+          platforms: linux/arm64
           context: .                 # корінь репозиторію з Dockerfile
           push: false                # не публікувати
           tags: local/fastapi-ci:scan

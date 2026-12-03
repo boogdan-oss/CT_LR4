@@ -1,0 +1,163 @@
+name: CD
+
+# Ручний запуск: вибір платформи + SHA-тег уже перевіреного образу з GHCR (ЛР5).
+# Docker build тут НЕ виконується — розгортається готовий образ.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Target platform"
+        type: choice
+        options:
+          - oracle-vm
+        default: oracle-vm
+      image_tag:
+        description: "Verified GHCR tag: sha-<full 40-char commit SHA>"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - name: Check tag format
+        env:
+          TAG: ${{ inputs.image_tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^sha-[0-9a-f]{40}$ ]]; then
+            echo "::error::Tag must look like sha-<40 hex chars>, got: '$TAG'"
+            exit 1
+          fi
+          echo "Tag format OK: $TAG"
+
+      - name: Build image reference (lowercase)
+        id: image
+        env:
+          TAG: ${{ inputs.image_tag }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${TAG}"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "Image: $IMAGE"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check image exists and supports arm64
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          docker buildx imagetools inspect "$IMAGE" | tee manifest.txt
+          if ! grep -qE "linux/arm64|Architecture:\s+arm64" manifest.txt; then
+            echo "::error::Image $IMAGE has no linux/arm64 variant (Oracle VM is ARM/aarch64)"
+            exit 1
+          fi
+
+  deploy:
+    needs: validate
+    if: inputs.platform == 'oracle-vm'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
+          HOST: ${{ vars.OCI_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/oci_key
+          chmod 600 ~/.ssh/oci_key
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Deploy container to Oracle VM
+        env:
+          HOST: ${{ vars.OCI_HOST }}
+          SSH_USER: ${{ vars.OCI_SSH_USER }}
+          PORT: ${{ vars.OCI_APP_PORT }}
+          APP_ENV: ${{ vars.APP_ENV }}
+          STUDENT_GROUP: ${{ vars.STUDENT_GROUP }}
+          IMAGE: ${{ needs.validate.outputs.image }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SSH="ssh -i $HOME/.ssh/oci_key -o BatchMode=yes ${SSH_USER}@${HOST}"
+
+          # Токен передається через stdin, а не в аргументах команди
+          echo "$GHCR_TOKEN" | $SSH "sudo docker login ghcr.io -u '$GHCR_USER' --password-stdin"
+
+          $SSH bash -s <<EOF
+          set -euo pipefail
+          sudo docker pull "$IMAGE"
+          sudo docker rm -f fastapi-lab 2>/dev/null || true
+          sudo docker run -d --name fastapi-lab --restart unless-stopped \
+            -p ${PORT}:8000 \
+            -e APP_ENV="${APP_ENV}" \
+            -e STUDENT_GROUP="${STUDENT_GROUP}" \
+            "$IMAGE"
+          sudo docker logout ghcr.io
+          sudo docker ps --filter name=fastapi-lab
+          EOF
+
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f ~/.ssh/oci_key
+
+  smoke:
+    needs: [validate, deploy]
+    runs-on: ubuntu-latest
+    env:
+      URL: http://${{ vars.OCI_HOST }}:${{ vars.OCI_APP_PORT }}
+      APP_ENV: ${{ vars.APP_ENV }}
+    steps:
+      - name: Wait until API is up
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS --max-time 5 "$URL/health" > /dev/null; then
+              echo "API is up after $i attempt(s)"; exit 0
+            fi
+            echo "Attempt $i: not ready yet, retry in 5s"; sleep 5
+          done
+          echo "::error::API did not start at $URL"; exit 1
+
+      - name: Smoke test /health (5 requests)
+        run: |
+          for i in 1 2 3 4 5; do
+            BODY=$(curl -fsS --max-time 5 "$URL/health")
+            echo "Request $i: $BODY"
+            echo "$BODY" | jq -e '.status == "ok"' > /dev/null
+            sleep 2
+          done
+
+      - name: Check /info runtime config
+        run: |
+          BODY=$(curl -fsS --max-time 5 "$URL/info")
+          echo "$BODY"
+          echo "$BODY" | jq -e --arg env "$APP_ENV" '.environment == $env' > /dev/null
+
+      - name: Summary
+        run: |
+          {
+            echo "### Deployment OK"
+            echo "- Platform: \`${{ inputs.platform }}\`"
+            echo "- Image: \`${{ needs.validate.outputs.image }}\`"
+            echo "- URL: $URL/health"
+          } >> "$GITHUB_STEP_SUMMARY"
