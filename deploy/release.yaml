@@ -1,41 +1,23 @@
-app: hpk-fastapi
-environment: production
-
-image:
-  registry: ghcr.io
-  repository: boogdan-oss/https://github.com/boogdan-oss/CT_LR4
-  tag: sha-d54659e2d215c58e50b2e4a07fe29a0274af799d
-
-container:
-  port: 8000
-
-health:
-  path: /health
-
-strategy:
-  type: canary
-  stages: [0, 10, 50, 100]
-
+application: fastapi-lab
+image: ghcr.io/boogdan-oss/ct_lr4:sha-c51eb876f9eb1afd4d12d6a8bad95640b0540f7d
+port: 8000
+healthcheck: /health
 
 platforms:
   oracle_cloud:
     service: compute_vm_docker
     region: eu-frankfurt-1
-    registry: fra.ocir.io
     instance:
       name: ct-lr4
       shape: VM.Standard.A1.Flex
       architecture: arm64
-      os: Oracle Linux
-      public_ip: 92.6.91.128
     resources:
-      ocpu: 1                         # перевірити
-      memory: 6Gi                     # перевірити
-    container:
-      port: 8000
-      env:
-        APP_ENV: oracle
-        STUDENT_GROUP: PI-232
+      ocpu: 1          # перевірити в Compute → Instances
+      memory: 6Gi      # перевірити
     scaling:
       min_instances: 1
       max_instances: 1
+
+release:
+  strategy: recreate   # VM: старий контейнер замінюється новим
+  rollback: redeploy previous sha tag
