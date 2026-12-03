@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 
-# Не дозволяємо двом deployment-ам у production виконуватися одночасно
+
 concurrency:
   group: cd-production
   cancel-in-progress: false
