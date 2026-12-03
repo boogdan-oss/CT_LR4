@@ -1,7 +1,5 @@
 name: CD
 
-# Ручний запуск: вибір платформи + SHA-тег уже перевіреного образу з GHCR (ЛР5).
-# Docker build тут НЕ виконується — розгортається готовий образ.
 on:
   workflow_dispatch:
     inputs:
@@ -18,7 +16,6 @@ on:
 
 permissions:
   contents: read
-
 
 concurrency:
   group: cd-production
@@ -63,11 +60,13 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.image }}
         run: |
-          docker buildx imagetools inspect "$IMAGE" | tee manifest.txt
-          if ! grep -qE "linux/arm64|Architecture:\s+arm64" manifest.txt; then
-            echo "::error::Image $IMAGE has no linux/arm64 variant (Oracle VM is ARM/aarch64)"
+          docker buildx imagetools inspect "$IMAGE"
+          docker buildx imagetools inspect "$IMAGE" --format '{{json .}}' > manifest.json
+          if ! grep -qE '"architecture": *"arm64"' manifest.json; then
+            echo "::error::Image $IMAGE is not built for arm64 (Oracle VM is ARM/aarch64)"
             exit 1
           fi
+          echo "arm64 image OK"
 
   deploy:
     needs: validate
